@@ -563,12 +563,8 @@ namespace Plugin {
             case tvVideoFrameRate_24:        value = 24;   return true;
             case tvVideoFrameRate_25:        value = 25;   return true;
             case tvVideoFrameRate_30:        value = 30;   return true;
-            case tvVideoFrameRate_48:        value = 48;   return true;
             case tvVideoFrameRate_50:        value = 50;   return true;
             case tvVideoFrameRate_60:        value = 60;   return true;
-            case tvVideoFrameRate_100:       value = 100;  return true;
-            case tvVideoFrameRate_120:       value = 120;  return true;
-            case tvVideoFrameRate_144:       value = 144;  return true;
             case tvVideoFrameRate_23dot98:   value = 23.98;  return true;
             case tvVideoFrameRate_29dot97:   value = 29.97;  return true;
             case tvVideoFrameRate_59dot94:   value = 59.94;  return true;
