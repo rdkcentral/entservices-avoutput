@@ -324,6 +324,7 @@ class AVOutputTV : public AVOutputBase, public DSHelper {
 		DECLARE_JSON_RPC_METHOD(getMultiPointWBCapsV2)
 		DECLARE_JSON_RPC_METHOD(getBacklightDimmingLevelCaps)
 		DECLARE_JSON_RPC_METHOD(getBacklightDimmingLevelCapsV2)
+		DECLARE_JSON_RPC_METHOD(getVideoFrameRateCapsV2)
 
 		/*Set API's*/
 		DECLARE_JSON_RPC_METHOD(setBacklight)
