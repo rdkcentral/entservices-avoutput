@@ -3368,32 +3368,10 @@ namespace Plugin {
 
             int err = getLocalparam("ColorTemp",indexInfo,colortemp,PQ_PARAM_COLOR_TEMPERATURE);
             if( err == 0 ) {
-                switch(colortemp) {
-                    case tvColorTemp_STANDARD:
-                        LOGINFO("Color Temp Value: Standard\n");
-                        response["colorTemperature"] = "Standard";
-                        break;
-
-                    case tvColorTemp_WARM:
-                        LOGINFO("Color Temp Value: Warm\n");
-                        response["colorTemperature"] = "Warm";
-                        break;
-
-                    case tvColorTemp_COLD:
-                        LOGINFO("Color Temp Value: Cold\n");
-                        response["colorTemperature"] = "Cold";
-                        break;
-
-                    case tvColorTemp_USER:
-                        LOGINFO("Color Temp Value: User Defined\n");
-                        response["colorTemperature"] = "UserDefined";
-                        break;
-
-                    default:
-                        LOGINFO("Color Temp Value: Standard\n");
-                        response["colorTemperature"] = "Standard";
-                        break;
-                }
+                auto ctIt = colorTempReverseMap.find(colortemp);
+                const std::string ctName = (ctIt != colorTempReverseMap.end()) ? ctIt->second : "Standard";
+                LOGINFO("Color Temp Value: %s\n", ctName.c_str());
+                response["colorTemperature"] = ctName;
                 LOGINFO("Exit : ColorTemperature Value: %d \n", colortemp);
                 returnResponse(true);
             }

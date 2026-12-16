@@ -2183,21 +2183,13 @@ namespace Plugin {
 
         if ( tr181Success == err ) {//Fetch new tr181format values
             if( forParam.compare("ColorTemp") == 0 ) {
-                if (strncmp(param.value, "Standard", strlen(param.value))==0) {
-                    value=tvColorTemp_STANDARD;
-                }
-                else if (strncmp(param.value, "Warm", strlen(param.value))==0) {
-                    value=tvColorTemp_WARM;
-                }
-                else if (strncmp(param.value, "Cold", strlen(param.value))==0) {
-                    value=tvColorTemp_COLD;
-                }
-                else if (strncmp(param.value, "UserDefined", strlen(param.value))==0) {
-                    value=tvColorTemp_USER;
+                tvColorTemp_t parsed;
+                if (getColorTempEnumFromString(param.value, parsed) == 0) {
+                    value = parsed;
                 }
                 else {
                     value=tvColorTemp_STANDARD;
-		        }
+                }
                 return 0;
             }
            else if( forParam.compare("DimmingMode") == 0 ) {
@@ -2417,14 +2409,23 @@ namespace Plugin {
 
     void AVOutputTV::getColorTempStringFromEnum(int value, std::string &toStore)
     {
-        const char *color_temp_string[] = {
-                    [tvColorTemp_STANDARD] = "Standard",
-                    [tvColorTemp_WARM] = "Warm",
-                    [tvColorTemp_COLD] = "Cold",
-                    [tvColorTemp_USER] = "UserDefined"
-                };
+        static const std::unordered_map<int, const char*> color_temp_string = {
+            {tvColorTemp_STANDARD,        "Standard"},
+            {tvColorTemp_WARM,            "Warm"},
+            {tvColorTemp_COLD,            "Cold"},
+            {tvColorTemp_USER,            "UserDefined"},
+            {tvColorTemp_SUPERCOLD,       "Supercold"},
+            {tvColorTemp_BOOST_STANDARD,  "BoostStandard"},
+            {tvColorTemp_BOOST_WARM,      "BoostWarm"},
+            {tvColorTemp_BOOST_COLD,      "BoostCold"},
+            {tvColorTemp_BOOST_USER,      "BoostUserDefined"},
+            {tvColorTemp_BOOST_SUPERCOLD, "BoostSupercold"}
+        };
         toStore.clear();
-        toStore+=color_temp_string[value];
+        auto it = color_temp_string.find(value);
+        if (it != color_temp_string.end()) {
+            toStore += it->second;
+        }
     }
     void AVOutputTV::getDisplayModeStringFromEnum(int value, std::string &toStore)
     {
@@ -2921,6 +2922,18 @@ namespace Plugin {
             value = tvColorTemp_COLD;
         else if( color.compare("UserDefined") == 0 )
             value =tvColorTemp_USER;
+        else if( color.compare("Supercold") == 0 )
+            value = tvColorTemp_SUPERCOLD;
+        else if( color.compare("BoostStandard") == 0 )
+            value = tvColorTemp_BOOST_STANDARD;
+        else if( color.compare("BoostWarm") == 0 )
+            value = tvColorTemp_BOOST_WARM;
+        else if( color.compare("BoostCold") == 0 )
+            value = tvColorTemp_BOOST_COLD;
+        else if( color.compare("BoostUserDefined") == 0 )
+            value = tvColorTemp_BOOST_USER;
+        else if( color.compare("BoostSupercold") == 0 )
+            value = tvColorTemp_BOOST_SUPERCOLD;
         else
             ret = -1;
         return ret;
