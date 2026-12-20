@@ -17,6 +17,7 @@
 * limitations under the License.
 */
 
+#include <algorithm>
 #include <string>
 #include "AVOutputTV.h"
 #include "UtilsIarm.h"
@@ -746,6 +747,9 @@ namespace Plugin {
             return false;
         }
 
+        if (getValidContextsFromParameters(parameters, "CMS", "set", level).empty()) {
+            return false;
+        }
 
         if( isSetRequiredForParam(parameters, "CMS") ) {
             LOGINFO("Proceed with SetCMSState \n");
@@ -809,6 +813,9 @@ namespace Plugin {
         if (!isParamValueSupported(paramName, intVal)) {
             return false;
         }
+        if (getValidContextsFromParameters(parameters, paramName, "set", intVal).empty()) {
+            return false;
+        }
 
         // Only call HAL for current system context
         if (isSetRequiredForParam(parameters, paramName)) {
@@ -861,6 +868,9 @@ namespace Plugin {
         }
 
         if (!isParamValueSupported(paramName, paramValue)) {
+            return false;
+        }
+        if (getValidContextsFromParameters(parameters, paramName, "set", paramValue).empty()) {
             return false;
         }
 
@@ -1866,6 +1876,9 @@ namespace Plugin {
         }
 
         if (!isParamValueSupported(tr181ParamName, enumValue)) {
+            returnResponse(false);
+        }
+        if (getValidContextsFromParameters(parameters, tr181ParamName, "set", enumValue).empty()) {
             returnResponse(false);
         }
 
@@ -3485,6 +3498,23 @@ namespace Plugin {
             }
             colortemp = static_cast<tvColorTemp_t>(colorTempIt->second);
 
+            capVectors_t colorTempCaps;
+            if (getParamsCaps("ColorTemperature", colorTempCaps) != tvERROR_NONE) {
+                LOGERR("Failed to fetch ColorTemperature capabilities");
+                returnResponse(false);
+            }
+            const bool valueSupported = std::any_of(
+                colorTempCaps.rangeVector.begin(), colorTempCaps.rangeVector.end(),
+                [&colorTempIt](const std::string& supportedValue) {
+                    const auto supportedIt = colorTempMap.find(supportedValue);
+                    return supportedIt != colorTempMap.end() &&
+                        supportedIt->second == colorTempIt->second;
+                });
+            if (!valueSupported) {
+                LOGERR("ColorTemperature value '%s' is not supported by capabilities", value.c_str());
+                returnResponse(false);
+            }
+
             if (parsingSetInputArgument(parameters, "ColorTemperature",inputInfo) != 0) {
                 LOGERR("%s: Failed to parse the input arguments \n", __FUNCTION__);
                 returnResponse(false);
@@ -3782,6 +3812,9 @@ namespace Plugin {
                 returnResponse(false);
             }
             if (!isParamValueSupported("DimmingMode", dimmingMode)) {
+                returnResponse(false);
+            }
+            if (getValidContextsFromParameters(parameters, "DimmingMode", "set", dimmingMode).empty()) {
                 returnResponse(false);
             }
             if( isSetRequiredForParam(parameters, "DimmingMode" ) ) {
@@ -6187,6 +6220,10 @@ namespace Plugin {
                 getWBControlEnumFromString(controlStr, control) != 0 ||
                 getColorTempEnumFromString(colorTempStr, colorTemp) != 0) {
                 LOGERR("%s: WB enum conversion failed", __FUNCTION__);
+                returnResponse(false);
+            }
+            if (getValidContextsFromParameters(
+                    parameters, "WhiteBalance", "set", level).empty()) {
                 returnResponse(false);
             }
             if (isSetRequiredForParam(parameters, "WhiteBalance")) {
