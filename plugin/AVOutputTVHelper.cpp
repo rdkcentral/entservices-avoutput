@@ -2934,7 +2934,7 @@ namespace Plugin {
             value = tvColorTemp_BOOST_WARM;
         else if( color.compare("BoostCold") == 0 )
             value = tvColorTemp_BOOST_COLD;
-        else if( color.compare("BoostUserDefined") == 0 )
+        else if( color.compare("BoostUserDefined") == 0 || color.compare("BoostUser") == 0 )
             value = tvColorTemp_BOOST_USER;
         else if( color.compare("BoostSupercold") == 0 )
             value = tvColorTemp_BOOST_SUPERCOLD;
@@ -3174,7 +3174,13 @@ namespace Plugin {
             case tvColorTemp_STANDARD: return "Standard";
             case tvColorTemp_WARM: return "Warm";
             case tvColorTemp_COLD: return "Cold";
-	    case tvColorTemp_USER : return "UserDefined";
+            case tvColorTemp_USER: return "UserDefined";
+            case tvColorTemp_SUPERCOLD: return "Supercold";
+            case tvColorTemp_BOOST_STANDARD: return "BoostStandard";
+            case tvColorTemp_BOOST_WARM: return "BoostWarm";
+            case tvColorTemp_BOOST_COLD: return "BoostCold";
+            case tvColorTemp_BOOST_USER: return "BoostUserDefined";
+            case tvColorTemp_BOOST_SUPERCOLD: return "BoostSupercold";
             default : return "Standard";
         }
     }
@@ -3258,7 +3264,9 @@ namespace Plugin {
         {VIDEO_FORMAT_HDR10, "HDR10"},
         {VIDEO_FORMAT_HDR10PLUS, "HDR10Plus"},
         {VIDEO_FORMAT_DV, "DV"},
-        {VIDEO_FORMAT_HLG, "HLG"}
+        {VIDEO_FORMAT_HLG, "HLG"},
+        {VIDEO_FORMAT_PRIMESL, "PRIMESL"},
+        {VIDEO_FORMAT_MVC, "MVC"}
     };
     const std::unordered_map<int, std::string> AVOutputTV::videoSrcMap = {
         {VIDEO_SOURCE_ANALOGUE,   "Analogue"},

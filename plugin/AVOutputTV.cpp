@@ -1147,6 +1147,7 @@ namespace Plugin {
         {"BoostStandard",       tvColorTemp_BOOST_STANDARD},
         {"BoostWarm",           tvColorTemp_BOOST_WARM},
         {"BoostCold",           tvColorTemp_BOOST_COLD},
+        {"BoostUser",           tvColorTemp_BOOST_USER},
         {"BoostUserDefined",    tvColorTemp_BOOST_USER},
         {"BoostSupercold",      tvColorTemp_BOOST_SUPERCOLD}
     };
@@ -3478,21 +3479,11 @@ namespace Plugin {
 
             value = parameters.HasLabel("colorTemperature") ? parameters["colorTemperature"].String() : "";
             returnIfParamNotFound(parameters,"colorTemperature");
-            if(!value.compare("Standard")) {
-                colortemp = tvColorTemp_STANDARD;
-            }
-            else if (!value.compare("Warm")) {
-                colortemp = tvColorTemp_WARM;
-            }
-            else if (!value.compare("Cold")) {
-                colortemp = tvColorTemp_COLD;
-            }
-            else if (!value.compare("UserDefined")) {
-                colortemp = tvColorTemp_USER;
-            }
-            else {
+            const auto colorTempIt = colorTempMap.find(value);
+            if (colorTempIt == colorTempMap.end()) {
                 returnResponse(false);
             }
+            colortemp = static_cast<tvColorTemp_t>(colorTempIt->second);
 
             if (parsingSetInputArgument(parameters, "ColorTemperature",inputInfo) != 0) {
                 LOGERR("%s: Failed to parse the input arguments \n", __FUNCTION__);
