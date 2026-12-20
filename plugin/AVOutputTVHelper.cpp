@@ -312,7 +312,7 @@ namespace Plugin {
 
     int AVOutputTV::getDolbyModeIndex(const char * dolbyMode)
     {
-        int mode = 0;
+        int mode = -1;
         tvDolbyMode_t dolbyModes[tvMode_Max] = { tvDolbyMode_Invalid };
         tvDolbyMode_t *dolbyModesPtr[tvMode_Max] = { 0 };
         unsigned short totalAvailable = 0;
@@ -328,14 +328,18 @@ namespace Plugin {
         tvError_t ret = GetTVSupportedDolbyVisionModes(dolbyModesPtr, &totalAvailable);
         if (ret == tvERROR_NONE) {
             for (int count = 0; count < totalAvailable; count++) {
-		        if(strncasecmp(dolbyMode, getDolbyModeStringFromEnum(dolbyModes[count]).c_str(), strlen(dolbyMode))==0) {
+                if (dolbyMode != nullptr &&
+                    strncasecmp(dolbyMode, getDolbyModeStringFromEnum(dolbyModes[count]).c_str(),
+                                strlen(dolbyMode)) == 0) {
                     mode = dolbyModes[count];
                     break;
                 }
             }
         } else {
-            mode = -1;
-            printf("(%s):get supported mode is failed\n", __func__);
+            LOGERR("%s: GetTVSupportedDolbyVisionModes failed: %d", __FUNCTION__, ret);
+        }
+        if (mode == -1) {
+            LOGERR("%s: Dolby Vision mode '%s' is not supported", __FUNCTION__, dolbyMode);
         }
         return mode;
     }
@@ -2183,21 +2187,13 @@ namespace Plugin {
 
         if ( tr181Success == err ) {//Fetch new tr181format values
             if( forParam.compare("ColorTemp") == 0 ) {
-                if (strncmp(param.value, "Standard", strlen(param.value))==0) {
-                    value=tvColorTemp_STANDARD;
-                }
-                else if (strncmp(param.value, "Warm", strlen(param.value))==0) {
-                    value=tvColorTemp_WARM;
-                }
-                else if (strncmp(param.value, "Cold", strlen(param.value))==0) {
-                    value=tvColorTemp_COLD;
-                }
-                else if (strncmp(param.value, "UserDefined", strlen(param.value))==0) {
-                    value=tvColorTemp_USER;
+                tvColorTemp_t parsed;
+                if (getColorTempEnumFromString(param.value, parsed) == 0) {
+                    value = parsed;
                 }
                 else {
                     value=tvColorTemp_STANDARD;
-		        }
+                }
                 return 0;
             }
            else if( forParam.compare("DimmingMode") == 0 ) {
@@ -2417,14 +2413,23 @@ namespace Plugin {
 
     void AVOutputTV::getColorTempStringFromEnum(int value, std::string &toStore)
     {
-        const char *color_temp_string[] = {
-                    [tvColorTemp_STANDARD] = "Standard",
-                    [tvColorTemp_WARM] = "Warm",
-                    [tvColorTemp_COLD] = "Cold",
-                    [tvColorTemp_USER] = "UserDefined"
-                };
+        static const std::unordered_map<int, const char*> color_temp_string = {
+            {tvColorTemp_STANDARD,        "Standard"},
+            {tvColorTemp_WARM,            "Warm"},
+            {tvColorTemp_COLD,            "Cold"},
+            {tvColorTemp_USER,            "UserDefined"},
+            {tvColorTemp_SUPERCOLD,       "Supercold"},
+            {tvColorTemp_BOOST_STANDARD,  "BoostStandard"},
+            {tvColorTemp_BOOST_WARM,      "BoostWarm"},
+            {tvColorTemp_BOOST_COLD,      "BoostCold"},
+            {tvColorTemp_BOOST_USER,      "BoostUserDefined"},
+            {tvColorTemp_BOOST_SUPERCOLD, "BoostSupercold"}
+        };
         toStore.clear();
-        toStore+=color_temp_string[value];
+        auto it = color_temp_string.find(value);
+        if (it != color_temp_string.end()) {
+            toStore += it->second;
+        }
     }
     void AVOutputTV::getDisplayModeStringFromEnum(int value, std::string &toStore)
     {
@@ -2921,6 +2926,18 @@ namespace Plugin {
             value = tvColorTemp_COLD;
         else if( color.compare("UserDefined") == 0 )
             value =tvColorTemp_USER;
+        else if( color.compare("Supercold") == 0 )
+            value = tvColorTemp_SUPERCOLD;
+        else if( color.compare("BoostStandard") == 0 )
+            value = tvColorTemp_BOOST_STANDARD;
+        else if( color.compare("BoostWarm") == 0 )
+            value = tvColorTemp_BOOST_WARM;
+        else if( color.compare("BoostCold") == 0 )
+            value = tvColorTemp_BOOST_COLD;
+        else if( color.compare("BoostUserDefined") == 0 || color.compare("BoostUser") == 0 )
+            value = tvColorTemp_BOOST_USER;
+        else if( color.compare("BoostSupercold") == 0 )
+            value = tvColorTemp_BOOST_SUPERCOLD;
         else
             ret = -1;
         return ret;
@@ -3157,7 +3174,13 @@ namespace Plugin {
             case tvColorTemp_STANDARD: return "Standard";
             case tvColorTemp_WARM: return "Warm";
             case tvColorTemp_COLD: return "Cold";
-	    case tvColorTemp_USER : return "UserDefined";
+            case tvColorTemp_USER: return "UserDefined";
+            case tvColorTemp_SUPERCOLD: return "Supercold";
+            case tvColorTemp_BOOST_STANDARD: return "BoostStandard";
+            case tvColorTemp_BOOST_WARM: return "BoostWarm";
+            case tvColorTemp_BOOST_COLD: return "BoostCold";
+            case tvColorTemp_BOOST_USER: return "BoostUserDefined";
+            case tvColorTemp_BOOST_SUPERCOLD: return "BoostSupercold";
             default : return "Standard";
         }
     }
@@ -3241,7 +3264,9 @@ namespace Plugin {
         {VIDEO_FORMAT_HDR10, "HDR10"},
         {VIDEO_FORMAT_HDR10PLUS, "HDR10Plus"},
         {VIDEO_FORMAT_DV, "DV"},
-        {VIDEO_FORMAT_HLG, "HLG"}
+        {VIDEO_FORMAT_HLG, "HLG"},
+        {VIDEO_FORMAT_PRIMESL, "PRIMESL"},
+        {VIDEO_FORMAT_MVC, "MVC"}
     };
     const std::unordered_map<int, std::string> AVOutputTV::videoSrcMap = {
         {VIDEO_SOURCE_ANALOGUE,   "Analogue"},
@@ -3588,6 +3613,96 @@ namespace Plugin {
 
         return caps;
     }
+
+    bool AVOutputTV::isParamValueSupported(const std::string& paramName, int value)
+    {
+        bool supported = false;
+        tvError_t status = tvERROR_NONE;
+        int maxValue = -1;
+        if (paramName == "ColorTemp") {
+            status = m_colorTempStatus;
+            supported = status == tvERROR_NONE && m_colortemp != nullptr &&
+                std::find(m_colortemp, m_colortemp + m_numColortemp,
+                    static_cast<tvColorTemp_t>(value)) != m_colortemp + m_numColortemp;
+        } else if (paramName == "DimmingMode") {
+            status = m_dimmingModeStatus;
+            supported = status == tvERROR_NONE && m_dimmingModes != nullptr &&
+                std::find(m_dimmingModes, m_dimmingModes + m_numdimmingModes,
+                    static_cast<tvDimmingMode_t>(value)) != m_dimmingModes + m_numdimmingModes;
+        } else if (paramName == "BacklightMode") {
+            status = m_backlightModeStatus;
+            supported = status == tvERROR_NONE && m_backlightModes != nullptr &&
+                std::find(m_backlightModes, m_backlightModes + m_numBacklightModes,
+                    static_cast<tvBacklightMode_t>(value)) != m_backlightModes + m_numBacklightModes;
+        } else if (paramName == "ZoomMode") {
+            status = m_aspectRatioStatus;
+            supported = status == tvERROR_NONE && m_aspectRatio != nullptr &&
+                std::find(m_aspectRatio, m_aspectRatio + m_numAspectRatio,
+                    static_cast<tvDisplayMode_t>(value)) != m_aspectRatio + m_numAspectRatio;
+        } else if (paramName == "SDRGamma") {
+            status = m_sdrGammaModeStatus;
+            supported = status == tvERROR_NONE && m_sdrGammaModes != nullptr &&
+                std::find(m_sdrGammaModes, m_sdrGammaModes + m_numsdrGammaModes,
+                    static_cast<tvSdrGamma_t>(value)) != m_sdrGammaModes + m_numsdrGammaModes;
+        } else if (paramName == "Backlight") {
+            status = m_backlightStatus;
+            maxValue = m_maxBacklight;
+        } else if (paramName == "Brightness") {
+            status = m_brightnessStatus;
+            maxValue = m_maxBrightness;
+        } else if (paramName == "Contrast") {
+            status = m_contrastStatus;
+            maxValue = m_maxContrast;
+        } else if (paramName == "Sharpness") {
+            status = m_sharpnessStatus;
+            maxValue = m_maxSharpness;
+        } else if (paramName == "Saturation") {
+            status = m_saturationStatus;
+            maxValue = m_maxSaturation;
+        } else if (paramName == "Hue") {
+            status = m_hueStatus;
+            maxValue = m_maxHue;
+        } else if (paramName == "LowLatencyState") {
+            status = m_lowLatencyStateStatus;
+            maxValue = m_maxlowLatencyState;
+        } else if (paramName == "PrecisionDetail") {
+            status = m_precisionDetailStatus;
+            maxValue = m_maxPrecisionDetail;
+        } else if (paramName == "LocalContrastEnhancement") {
+            status = m_localContrastEnhancementStatus;
+            maxValue = m_maxLocalContrastEnhancement;
+        } else if (paramName == "MPEGNoiseReduction") {
+            status = m_MPEGNoiseReductionStatus;
+            maxValue = m_maxMPEGNoiseReduction;
+        } else if (paramName == "DigitalNoiseReduction") {
+            status = m_digitalNoiseReductionStatus;
+            maxValue = m_maxDigitalNoiseReduction;
+        } else if (paramName == "AISuperResolution") {
+            status = m_AISuperResolutionStatus;
+            maxValue = m_maxAISuperResolution;
+        } else if (paramName == "MEMC") {
+            status = m_MEMCStatus;
+            maxValue = m_maxMEMC;
+        } else if (paramName == "DimmingLevel") {
+            status = m_dimmingLevelStatus;
+            maxValue = m_maxDimmingLevel;
+        } else {
+            return true;
+        }
+
+        if (maxValue >= 0) {
+            supported = status == tvERROR_NONE && value >= 0 && value <= maxValue;
+        } else {
+            status = supported ? tvERROR_NONE : status;
+        }
+
+        if (!supported) {
+            LOGERR("%s: Value %d is not supported for %s (capability status: %d)",
+                __FUNCTION__, value, paramName.c_str(), status);
+        }
+        return supported;
+    }
+
     std::string AVOutputTV::getCurrentPictureModeAsString() {
         char picMode[PIC_MODE_NAME_MAX] = {0};
         if (!getCurrentPictureMode(picMode)) {
@@ -3710,9 +3825,43 @@ namespace Plugin {
             default:                  return "Unknown";
         }
     }
-    std::vector<tvConfigContext_t> AVOutputTV::getValidContextsFromParameters(const JsonObject& parameters, const std::string& tr181ParamName)
+    std::vector<tvConfigContext_t> AVOutputTV::getValidContextsFromParameters(
+        const JsonObject& parameters,
+        const std::string& tr181ParamName,
+        const std::string& action,
+        int value)
     {
         std::vector<tvConfigContext_t> validContexts;
+        if (action == "set" && !isParamValueSupported(tr181ParamName, value)) {
+            return validContexts;
+        }
+
+        JsonObject contextParameters;
+        for (const char* key : {"pictureMode", "videoSource", "videoFormat"}) {
+            if (!parameters.HasLabel(key)) {
+                continue;
+            }
+
+            if (parameters[key].Content() == JsonValue::type::ARRAY) {
+                const JsonArray& values = parameters[key].Array();
+                for (uint32_t i = 0; i < values.Length(); ++i) {
+                    if (values[i].Content() != JsonValue::type::STRING) {
+                        LOGERR("%s: %s values must be strings", __FUNCTION__, key);
+                        return validContexts;
+                    }
+                }
+                contextParameters[key] = values;
+            } else if (action == "sync" &&
+                       parameters[key].Content() == JsonValue::type::STRING) {
+                JsonArray singleValue;
+                singleValue.Add(parameters[key].String());
+                contextParameters[key] = singleValue;
+            } else {
+                LOGERR("%s: %s must be an array", __FUNCTION__, key);
+                return validContexts;
+            }
+        }
+
         tvContextCaps_t* caps = getCapsForParam(tr181ParamName);
 
         if (caps == nullptr || caps->contexts == nullptr) {
@@ -3730,32 +3879,61 @@ namespace Plugin {
             availableContextsSet.insert(key);
         }
 
-        JsonArray pqmodeArray = getJsonArrayIfArray(parameters, "pictureMode");
-        JsonArray sourceArray = getJsonArrayIfArray(parameters, "videoSource");
-        JsonArray formatArray = getJsonArrayIfArray(parameters, "videoFormat");
+        JsonArray pqmodeArray = getJsonArrayIfArray(contextParameters, "pictureMode");
+        JsonArray sourceArray = getJsonArrayIfArray(contextParameters, "videoSource");
+        JsonArray formatArray = getJsonArrayIfArray(contextParameters, "videoFormat");
 
-        std::vector<tvPQModeIndex_t> pqModes = extractPQModes(parameters);
-        std::vector<tvVideoSrcType_t> sources = extractVideoSources(parameters);
-        std::vector<tvVideoFormatType_t> formats = extractVideoFormats(parameters);
+        std::vector<tvPQModeIndex_t> pqModes = extractPQModes(contextParameters);
+        std::vector<tvVideoSrcType_t> sources = extractVideoSources(contextParameters);
+        std::vector<tvVideoFormatType_t> formats = extractVideoFormats(contextParameters);
+
+        if ((!isGlobalParam(pqmodeArray) && pqModes.size() != pqmodeArray.Length()) ||
+            (!isGlobalParam(sourceArray) && sources.size() != sourceArray.Length()) ||
+            (!isGlobalParam(formatArray) && formats.size() != formatArray.Length())) {
+            LOGERR("%s: Failed to resolve every requested context value", __FUNCTION__);
+            return validContexts;
+        }
 
         // Handle global parameters - collect unique values to avoid duplicates
         std::unordered_set<tvPQModeIndex_t> pqModeSet(pqModes.begin(), pqModes.end());
         std::unordered_set<tvVideoSrcType_t> sourceSet(sources.begin(), sources.end());
         std::unordered_set<tvVideoFormatType_t> formatSet(formats.begin(), formats.end());
 
+        std::unordered_set<tvPQModeIndex_t> supportedPQModes;
+        std::unordered_set<tvVideoSrcType_t> supportedSources;
+        std::unordered_set<tvVideoFormatType_t> supportedFormats;
+        for (size_t i = 0; i < caps->num_contexts; ++i) {
+            supportedPQModes.insert(caps->contexts[i].pq_mode);
+            supportedSources.insert(caps->contexts[i].videoSrcType);
+            supportedFormats.insert(caps->contexts[i].videoFormatType);
+        }
+
         if (isGlobalParam(pqmodeArray)) {
-            for (size_t i = 0; i < caps->num_contexts; ++i) {
-                pqModeSet.insert(caps->contexts[i].pq_mode);
-            }
+            pqModeSet.insert(supportedPQModes.begin(), supportedPQModes.end());
         }
         if (isGlobalParam(sourceArray)) {
-            for (size_t i = 0; i < caps->num_contexts; ++i) {
-                sourceSet.insert(caps->contexts[i].videoSrcType);
-            }
+            sourceSet.insert(supportedSources.begin(), supportedSources.end());
         }
         if (isGlobalParam(formatArray)) {
-            for (size_t i = 0; i < caps->num_contexts; ++i) {
-                formatSet.insert(caps->contexts[i].videoFormatType);
+            formatSet.insert(supportedFormats.begin(), supportedFormats.end());
+        }
+
+        for (const auto& pq : pqModeSet) {
+            if (supportedPQModes.find(pq) == supportedPQModes.end()) {
+                LOGERR("%s: Unsupported pictureMode context value: %d", __FUNCTION__, pq);
+                return {};
+            }
+        }
+        for (const auto& source : sourceSet) {
+            if (supportedSources.find(source) == supportedSources.end()) {
+                LOGERR("%s: Unsupported videoSource context value: %d", __FUNCTION__, source);
+                return {};
+            }
+        }
+        for (const auto& format : formatSet) {
+            if (supportedFormats.find(format) == supportedFormats.end()) {
+                LOGERR("%s: Unsupported videoFormat context value: %d", __FUNCTION__, format);
+                return {};
             }
         }
 
@@ -3839,7 +4017,8 @@ namespace Plugin {
             tvPQParameterIndex_t pqParamIndex, int level)
     {
 
-        std::vector<tvConfigContext_t> validContexts = getValidContextsFromParameters(parameters, tr181ParamName);
+        std::vector<tvConfigContext_t> validContexts =
+            getValidContextsFromParameters(parameters, tr181ParamName, action, level);
         if (validContexts.empty()) {
             LOGWARN("%s: No valid contexts found for parameters", __FUNCTION__);
             return (int)tvERROR_GENERAL;
