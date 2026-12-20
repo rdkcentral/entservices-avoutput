@@ -123,6 +123,59 @@ namespace Plugin {
         return strValue;
     }
 
+    static bool resolveContextSelection(
+        const JsonObject& parameters,
+        const std::string& key,
+        const std::unordered_set<std::string>& supportedValues,
+        const std::string& currentValue,
+        std::vector<std::string>& resolvedValues)
+    {
+        if (parameters.HasLabel(key.c_str()) &&
+            parameters[key.c_str()].Content() != JsonValue::type::ARRAY) {
+            LOGERR("%s must be an array", key.c_str());
+            return false;
+        }
+
+        if (!parameters.HasLabel(key.c_str())) {
+            resolvedValues.assign(supportedValues.begin(), supportedValues.end());
+            return true;
+        }
+
+        const JsonArray& requestedValues = parameters[key.c_str()].Array();
+        if (requestedValues.Length() == 0) {
+            LOGERR("%s must not be an empty array", key.c_str());
+            return false;
+        }
+        for (uint32_t i = 0; i < requestedValues.Length(); ++i) {
+            if (requestedValues[i].Content() != JsonValue::type::STRING) {
+                LOGERR("%s values must be strings", key.c_str());
+                return false;
+            }
+        }
+        if (requestedValues.Length() == 1 &&
+            requestedValues[0].String() == "Global") {
+            resolvedValues.assign(supportedValues.begin(), supportedValues.end());
+            return true;
+        }
+
+        for (uint32_t i = 0; i < requestedValues.Length(); ++i) {
+            std::string requested = requestedValues[i].String();
+            if (requested == "Global") {
+                LOGERR("%s: Global cannot be combined with explicit values", key.c_str());
+                return false;
+            }
+            if (requested == "Current") {
+                requested = currentValue;
+            }
+            if (supportedValues.find(requested) == supportedValues.end()) {
+                LOGERR("%s: Unsupported context value '%s'", key.c_str(), requested.c_str());
+                return false;
+            }
+            resolvedValues.push_back(requested);
+        }
+        return true;
+    }
+
     static std::string getVideoResolutionTypeToString(tvResolutionParam_t resolution)
     {
         std::string strValue = "NONE";
@@ -753,6 +806,9 @@ namespace Plugin {
         }
 
         int intVal = it->second;
+        if (!isParamValueSupported(paramName, intVal)) {
+            return false;
+        }
 
         // Only call HAL for current system context
         if (isSetRequiredForParam(parameters, paramName)) {
@@ -802,6 +858,10 @@ namespace Plugin {
         if (paramValue < 0 || paramValue > maxCap) {
         LOGERR("Input value %d is out of range (0 - %d) for %s", paramValue, maxCap, paramName.c_str());
         return false;
+        }
+
+        if (!isParamValueSupported(paramName, paramValue)) {
+            return false;
         }
 
         if (isSetRequiredForParam(parameters, paramName)) {
@@ -1804,6 +1864,10 @@ namespace Plugin {
             }
         }
 
+        if (!isParamValueSupported(tr181ParamName, enumValue)) {
+            returnResponse(false);
+        }
+
         // Get current context
         tvVideoSrcType_t currentSrc = VIDEO_SOURCE_IP;
         tvVideoFormatType_t currentFmt = VIDEO_FORMAT_SDR;
@@ -2062,16 +2126,8 @@ namespace Plugin {
         int intVal = 0;
         tvError_t ret = tvERROR_NONE;
 
-        // Step 1: Save reset state using V2 persistence
-        LOGINFO("Updating AVOutputTVParamV2 for: %s\n", paramName.c_str());
-        int retval = updateAVoutputTVParamV2("reset", paramName, parameters, pqIndex, intVal);
-        if (retval != 0) {
-            LOGERR("Failed to reset %s via updateAVoutputTVParamV2. retval: %d\n", paramName.c_str(), retval);
-            return false;
-        }
-
-        // Step 2: Apply value from persisted config to HAL if needed
-        if (isSetRequiredForParam(parameters, paramName)) {
+        const bool applyToCurrent = isSetRequiredForParam(parameters, paramName);
+        if (applyToCurrent) {
             inputInfo.pqmode = "Current";
             inputInfo.source = "Current";
             inputInfo.format = "Current";
@@ -2087,15 +2143,27 @@ namespace Plugin {
                     LOGERR("%s: Invalid enum value %d for %s\n", __FUNCTION__, intVal, paramName.c_str());
                     return false;
                 }
-
-                ret = halSetter(intVal, valueMap);
-                if (ret != tvERROR_NONE) {
-                    LOGERR("%s: HAL setter failed for value %d\n", paramName.c_str(), intVal);
+                if (!isParamValueSupported(paramName, intVal)) {
                     return false;
                 }
             }
             else {
                 LOGERR("%s: Failed to get local param for %s\n", __FUNCTION__, paramName.c_str());
+                return false;
+            }
+        }
+
+        LOGINFO("Updating AVOutputTVParamV2 for: %s\n", paramName.c_str());
+        int retval = updateAVoutputTVParamV2("reset", paramName, parameters, pqIndex, 0);
+        if (retval != 0) {
+            LOGERR("Failed to reset %s via updateAVoutputTVParamV2. retval: %d\n", paramName.c_str(), retval);
+            return false;
+        }
+
+        if (applyToCurrent) {
+            ret = halSetter(intVal, valueMap);
+            if (ret != tvERROR_NONE) {
+                LOGERR("%s: HAL setter failed for value %d\n", paramName.c_str(), intVal);
                 return false;
             }
         }
@@ -2116,18 +2184,8 @@ namespace Plugin {
         int level = 0;
         tvError_t ret = tvERROR_NONE;
 
-        // Save reset state using V2 path
-        LOGINFO("Updating AVOutputTVParamV2 for: %s\n", paramName.c_str());
-        int retval = updateAVoutputTVParamV2("reset", paramName, parameters, pqIndex, level);
-        if (retval != 0)
-        {
-            LOGERR("Failed to update %s via updateAVoutputTVParamV2. retval: %d\n", paramName.c_str(), retval);
-            return false;
-        }
-
-        // If update succeeded, apply value from local config to HAL
-        if (isSetRequiredForParam(parameters, paramName))
-        {
+        const bool applyToCurrent = isSetRequiredForParam(parameters, paramName);
+        if (applyToCurrent) {
             inputInfo.pqmode = "Current";
             inputInfo.source = "Current";
             inputInfo.format = "Current";
@@ -2138,15 +2196,7 @@ namespace Plugin {
                 LOGINFO("%s: GetDefaultPQParams success for %s: format=%d, source=%d, mode=%d,PQIndex=%d, value=%d\n",
                         __FUNCTION__, paramName.c_str(), indexInfo.formatIndex,
                         indexInfo.sourceIndex, indexInfo.pqmodeIndex, pqIndex, level);
-                if (halSetter) {
-                    ret = halSetter(
-                        static_cast<tvVideoSrcType_t>(indexInfo.sourceIndex),
-                        static_cast<tvPQModeIndex_t>(indexInfo.pqmodeIndex),
-                        static_cast<tvVideoFormatType_t>(indexInfo.formatIndex),
-                        level);
-                    LOGINFO("%s halSetter return value: %d\n", paramName.c_str(), ret);
-                } else {
-                    LOGERR("halSetter is null for %s\n", paramName.c_str());
+                if (!isParamValueSupported(paramName, level)) {
                     return false;
                 }
             }
@@ -2155,6 +2205,26 @@ namespace Plugin {
                 LOGERR("%s: Failed to get local param for %s\n", __FUNCTION__, paramName.c_str());
                 return false;
             }
+        }
+
+        LOGINFO("Updating AVOutputTVParamV2 for: %s\n", paramName.c_str());
+        int retval = updateAVoutputTVParamV2("reset", paramName, parameters, pqIndex, 0);
+        if (retval != 0) {
+            LOGERR("Failed to update %s via updateAVoutputTVParamV2. retval: %d\n", paramName.c_str(), retval);
+            return false;
+        }
+
+        if (applyToCurrent) {
+            if (halSetter == nullptr) {
+                LOGERR("halSetter is null for %s\n", paramName.c_str());
+                return false;
+            }
+            ret = halSetter(
+                static_cast<tvVideoSrcType_t>(indexInfo.sourceIndex),
+                static_cast<tvPQModeIndex_t>(indexInfo.pqmodeIndex),
+                static_cast<tvVideoFormatType_t>(indexInfo.formatIndex),
+                level);
+            LOGINFO("%s halSetter return value: %d\n", paramName.c_str(), ret);
         }
 
         LOGINFO("Exit: reset%s successful to value: %d\n", paramName.c_str(), level);
@@ -2173,18 +2243,8 @@ namespace Plugin {
         int level = 0;
         tvError_t ret = tvERROR_NONE;
 
-        // Save reset state using V2 path
-        LOGINFO("Updating AVOutputTVParamV2 for: %s\n", paramName.c_str());
-        int retval = updateAVoutputTVParamV2("reset", paramName, parameters, pqIndex, level);
-        if (retval != 0)
-        {
-            LOGERR("Failed to update %s via updateAVoutputTVParamV2. retval: %d\n", paramName.c_str(), retval);
-            return false;
-        }
-
-        // If update succeeded, apply value from local config to HAL
-        if (isSetRequiredForParam(parameters, paramName))
-        {
+        const bool applyToCurrent = isSetRequiredForParam(parameters, paramName);
+        if (applyToCurrent) {
             inputInfo.pqmode = "Current";
             inputInfo.source = "Current";
             inputInfo.format = "Current";
@@ -2195,14 +2255,27 @@ namespace Plugin {
                 LOGINFO("%s: GetDefaultPQParams success for %s: format=%d, source=%d, mode=%d,PQIndex=%d, value=%d\n",
                         __FUNCTION__, paramName.c_str(), indexInfo.formatIndex,
                         indexInfo.sourceIndex, indexInfo.pqmodeIndex, pqIndex, level);
-                ret = halSetter(level);
-                LOGINFO("%s halSetter return value: %d\n", paramName.c_str(), ret);
+                if (!isParamValueSupported(paramName, level)) {
+                    return false;
+                }
             }
             else
             {
                 LOGERR("%s: Failed to get local param for %s\n", __FUNCTION__, paramName.c_str());
                 return false;
             }
+        }
+
+        LOGINFO("Updating AVOutputTVParamV2 for: %s\n", paramName.c_str());
+        int retval = updateAVoutputTVParamV2("reset", paramName, parameters, pqIndex, 0);
+        if (retval != 0) {
+            LOGERR("Failed to update %s via updateAVoutputTVParamV2. retval: %d\n", paramName.c_str(), retval);
+            return false;
+        }
+
+        if (applyToCurrent) {
+            ret = halSetter(level);
+            LOGINFO("%s halSetter return value: %d\n", paramName.c_str(), ret);
         }
 
         LOGINFO("Exit: reset%s successful to value: %d\n", paramName.c_str(), level);
@@ -3717,6 +3790,9 @@ namespace Plugin {
                 LOGERR("Input value %d is out of range (0 - %d) for DimmingMode", dimmingMode, tvDimmingMode_MAX);
                 returnResponse(false);
             }
+            if (!isParamValueSupported("DimmingMode", dimmingMode)) {
+                returnResponse(false);
+            }
             if( isSetRequiredForParam(parameters, "DimmingMode" ) ) {
                 LOGINFO("Proceed with %s\n",__FUNCTION__);
                 ret = SetTVDimmingMode(value.c_str());
@@ -4010,9 +4086,14 @@ namespace Plugin {
             returnResponse(false);
         }
 
+        const int dolbyMode = getDolbyModeIndex(value.c_str());
+        if (dolbyMode < 0) {
+            returnResponse(false);
+        }
+
         if( isSetRequired("Current",inputInfo.source,"DV") ) {
             LOGINFO("Proceed with setDolbyVisionMode\n\n");
-            ret = SetTVDolbyVisionMode(GetDolbyVisionEnumFromModeString(value.c_str()));
+            ret = SetTVDolbyVisionMode(static_cast<tvDolbyMode_t>(dolbyMode));
         }
 
         if(ret != tvERROR_NONE) {
@@ -4021,7 +4102,7 @@ namespace Plugin {
         }
         else {
             inputInfo.format = "DV"; //Update only for DV format
-            int retval= updateAVoutputTVParam("set","DolbyVisionMode",inputInfo,PQ_PARAM_DOLBY_MODE,getDolbyModeIndex(value.c_str()));
+            int retval= updateAVoutputTVParam("set","DolbyVisionMode",inputInfo,PQ_PARAM_DOLBY_MODE,dolbyMode);
             if(retval != 0 ) {
                 LOGERR("Failed to Save Dolbyvision mode\n");
                 returnResponse(false);
@@ -4441,8 +4522,17 @@ namespace Plugin {
     {
         LOGINFO("Entry %s", __FUNCTION__);
 
-        if (!parameters.HasLabel("pictureMode")) {
-            LOGERR("Missing 'pictureMode' in parameters.");
+        if (m_pictureModeStatus != tvERROR_NONE ||
+            m_pictureModes == nullptr || m_numPictureModes == 0 ||
+            m_pictureModeCaps == nullptr || m_pictureModeCaps->contexts == nullptr ||
+            m_pictureModeCaps->num_contexts == 0) {
+            LOGERR("PictureMode capabilities are unavailable");
+            return false;
+        }
+
+        if (!parameters.HasLabel("pictureMode") ||
+            parameters["pictureMode"].Content() != JsonValue::type::STRING) {
+            LOGERR("Missing or invalid 'pictureMode' in parameters.");
             return false;
         }
 
@@ -4468,67 +4558,41 @@ namespace Plugin {
             return false;
         }
 
-        // Extract videoSource
-        std::vector<std::string> sources;
-        if (parameters.HasLabel("videoSource")) {
-            const JsonArray& sourceParam = parameters["videoSource"].Array();
-            for (uint32_t i = 0; i < sourceParam.Length(); ++i) {
-                std::string source = sourceParam[i].String();
-                if (!source.empty()) {
-                    sources.push_back(source);
-                }
+        std::unordered_set<std::string> supportedSources;
+        std::unordered_set<std::string> supportedFormats;
+        for (size_t i = 0; i < m_pictureModeCaps->num_contexts; ++i) {
+            const tvConfigContext_t& ctx = m_pictureModeCaps->contexts[i];
+            if (ctx.pq_mode == m_pictureModes[modeIndex]) {
+                supportedSources.insert(convertSourceIndexToStringV2(ctx.videoSrcType));
+                supportedFormats.insert(convertVideoFormatToStringV2(ctx.videoFormatType));
             }
-        } else {
-            sources.push_back("Global");
-            LOGINFO("videoSource not provided, defaulting to 'Global'");
+        }
+        if (supportedSources.empty() || supportedFormats.empty()) {
+            LOGERR("PictureMode '%s' has no supported source/format contexts", mode.c_str());
+            return false;
         }
 
-        // Extract videoFormat
-        std::vector<std::string> formats;
-        if (parameters.HasLabel("videoFormat")) {
-            const JsonArray& formatParam = parameters["videoFormat"].Array();
-            for (uint32_t i = 0; i < formatParam.Length(); ++i) {
-                std::string format = formatParam[i].String();
-                if (!format.empty()) {
-                    formats.push_back(format);
-                }
-            }
-        } else {
-            formats.push_back("Global");
-            LOGINFO("videoFormat not provided, defaulting to 'Global'");
-        }
-
-        // Expand 'Global' sources
-        if (std::find(sources.begin(), sources.end(), "Global") != sources.end()) {
-            std::unordered_set<std::string> sourceSet;
-            for (size_t j = 0; j < m_pictureModeCaps->num_contexts; ++j) {
-                if (m_pictureModeCaps->contexts[j].pq_mode == m_pictureModes[modeIndex]) {
-                    std::string srcStr = convertSourceIndexToStringV2(m_pictureModeCaps->contexts[j].videoSrcType);
-                    sourceSet.insert(srcStr);
-                }
-            }
-            sources.insert(sources.end(), sourceSet.begin(), sourceSet.end());
-        }
-
-        // Expand 'Global' formats
-        if (std::find(formats.begin(), formats.end(), "Global") != formats.end()) {
-            std::unordered_set<std::string> formatSet;
-            for (size_t j = 0; j < m_pictureModeCaps->num_contexts; ++j) {
-                if (m_pictureModeCaps->contexts[j].pq_mode == m_pictureModes[modeIndex]) {
-                    std::string fmtStr = convertVideoFormatToStringV2(m_pictureModeCaps->contexts[j].videoFormatType);
-                    formatSet.insert(fmtStr);
-                }
-            }
-            formats.insert(formats.end(), formatSet.begin(), formatSet.end());
-        }
-
-        // Get current context
         tvVideoSrcType_t currentSrc = VIDEO_SOURCE_IP;
         tvVideoFormatType_t currentFmt = VIDEO_FORMAT_SDR;
-        GetCurrentVideoSource(&currentSrc);
-        GetCurrentVideoFormat(&currentFmt);
+        if (GetCurrentVideoSource(&currentSrc) != tvERROR_NONE ||
+            GetCurrentVideoFormat(&currentFmt) != tvERROR_NONE) {
+            LOGERR("Failed to get current video context");
+            return false;
+        }
         if (currentFmt == VIDEO_FORMAT_NONE)
             currentFmt = VIDEO_FORMAT_SDR;
+
+        const std::string currentSource = convertSourceIndexToStringV2(currentSrc);
+        const std::string currentFormat = convertVideoFormatToStringV2(currentFmt);
+
+        std::vector<std::string> sources;
+        std::vector<std::string> formats;
+        if (!resolveContextSelection(parameters, "videoSource", supportedSources,
+                                     currentSource, sources) ||
+            !resolveContextSelection(parameters, "videoFormat", supportedFormats,
+                                     currentFormat, formats)) {
+            return false;
+        }
 
         LOGINFO("Current video source: %s, format: %s",
             convertSourceIndexToStringV2(currentSrc).c_str(),
@@ -4690,47 +4754,36 @@ namespace Plugin {
     {
         LOGINFO("Entry %s\n", __FUNCTION__);
 
-        auto extractList = [](const JsonObject& params, const std::string& key) -> std::vector<std::string> {
-            std::vector<std::string> result;
-            if (params.HasLabel(key.c_str())) {
-                const JsonArray& array = params[key.c_str()].Array();
-                for (uint32_t i = 0; i < array.Length(); ++i) {
-                    result.push_back(array[i].String());
-                }
-            } else {
-                result.push_back("Global");
-            }
-            return result;
-        };
+        if (m_pictureModeStatus != tvERROR_NONE ||
+            m_pictureModeCaps == nullptr || m_pictureModeCaps->contexts == nullptr ||
+            m_pictureModeCaps->num_contexts == 0) {
+            LOGERR("PictureMode capabilities are unavailable");
+            return false;
+        }
 
-        std::vector<std::string> sources = extractList(parameters, "videoSource");
-        std::vector<std::string> formats = extractList(parameters, "videoFormat");
-
-        auto expandGlobal = [](std::vector<std::string>& vec, const std::unordered_set<std::string>& fullSet) {
-            if (std::find(vec.begin(), vec.end(), "Global") != vec.end()) {
-                vec.erase(std::remove(vec.begin(), vec.end(), "Global"), vec.end());
-                vec.insert(vec.end(), fullSet.begin(), fullSet.end());
-            }
-            std::unordered_set<std::string> unique(vec.begin(), vec.end());
-            vec.assign(unique.begin(), unique.end());
-        };
-
-        // Expand "Global" values
         std::unordered_set<std::string> allSources, allFormats;
         for (size_t j = 0; j < m_pictureModeCaps->num_contexts; ++j) {
             allSources.insert(convertSourceIndexToStringV2(m_pictureModeCaps->contexts[j].videoSrcType));
             allFormats.insert(convertVideoFormatToStringV2(m_pictureModeCaps->contexts[j].videoFormatType));
         }
-        expandGlobal(sources, allSources);
-        expandGlobal(formats, allFormats);
-
-        // Get current source & format
         tvVideoSrcType_t currentSrc = VIDEO_SOURCE_IP;
         tvVideoFormatType_t currentFmt = VIDEO_FORMAT_SDR;
-        GetCurrentVideoSource(&currentSrc);
-        GetCurrentVideoFormat(&currentFmt);
+        if (GetCurrentVideoSource(&currentSrc) != tvERROR_NONE ||
+            GetCurrentVideoFormat(&currentFmt) != tvERROR_NONE) {
+            LOGERR("Failed to get current video context");
+            return false;
+        }
         if (currentFmt == VIDEO_FORMAT_NONE)
             currentFmt = VIDEO_FORMAT_SDR;
+
+        std::vector<std::string> sources;
+        std::vector<std::string> formats;
+        if (!resolveContextSelection(parameters, "videoSource", allSources,
+                                     convertSourceIndexToStringV2(currentSrc), sources) ||
+            !resolveContextSelection(parameters, "videoFormat", allFormats,
+                                     convertVideoFormatToStringV2(currentFmt), formats)) {
+            return false;
+        }
 
         bool contextHandled = false;
 
@@ -4744,16 +4797,25 @@ namespace Plugin {
                 convertSourceIndexToStringV2(ctx.videoSrcType) + ".Format." +
                 convertVideoFormatToStringV2(ctx.videoFormatType) + ".PictureModeString";
 
-            // Clear override
-            tr181ErrorCode_t err = clearLocalParam(rfc_caller_id, tr181Param.c_str());
-            if (err != tr181Success) {
-                LOGERR("clearLocalParam failed for %s: %s", tr181Param.c_str(), getTR181ErrorString(err));
-                continue;
-            }
             tvPQModeIndex_t defaultIndex = PQ_MODE_INVALID;
             tvError_t halRet = GetDefaultPQMode(ctx.videoSrcType, ctx.videoFormatType, &defaultIndex);
             if (halRet != tvERROR_NONE) {
                 LOGERR("GetDefaultPQMode failed for src=%d fmt=%d", ctx.videoSrcType, ctx.videoFormatType);
+                continue;
+            }
+            bool defaultModeSupported = false;
+            for (size_t j = 0; j < m_pictureModeCaps->num_contexts; ++j) {
+                const tvConfigContext_t& supportedContext = m_pictureModeCaps->contexts[j];
+                if (supportedContext.videoSrcType == ctx.videoSrcType &&
+                    supportedContext.videoFormatType == ctx.videoFormatType &&
+                    supportedContext.pq_mode == defaultIndex) {
+                    defaultModeSupported = true;
+                    break;
+                }
+            }
+            if (!defaultModeSupported) {
+                LOGERR("Default picture mode %d is not supported for source=%d format=%d",
+                    defaultIndex, ctx.videoSrcType, ctx.videoFormatType);
                 continue;
             }
             std::string modeStr = convertPictureIndexToStringV2(static_cast<int>(defaultIndex));
@@ -4761,6 +4823,13 @@ namespace Plugin {
                 LOGERR("convertPictureIndexToStringV2 failed for index %d", defaultIndex);
                 continue;
             }
+
+            tr181ErrorCode_t err = clearLocalParam(rfc_caller_id, tr181Param.c_str());
+            if (err != tr181Success) {
+                LOGERR("clearLocalParam failed for %s: %s", tr181Param.c_str(), getTR181ErrorString(err));
+                continue;
+            }
+
             // Apply to hardware if current context matches
             if (ctx.videoSrcType == currentSrc && ctx.videoFormatType == currentFmt) {
 

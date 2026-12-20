@@ -527,7 +527,11 @@ class AVOutputTV : public AVOutputBase, public DSHelper {
 		std::vector<tvVideoFormatType_t> extractVideoFormats(const JsonObject& parameters);
 		static bool isGlobalParam(const JsonArray& arr);
 		JsonArray getJsonArrayIfArray(const JsonObject& obj, const std::string& key);
-		std::vector<tvConfigContext_t> getValidContextsFromParameters(const JsonObject& parameters,const std::string& tr181ParamName );
+		std::vector<tvConfigContext_t> getValidContextsFromParameters(
+			const JsonObject& parameters,
+			const std::string& tr181ParamName,
+			const std::string& action,
+			int value);
 		typedef tvError_t (*tvSetFunction)(int);
 		bool resetPQParamToDefault(const JsonObject& parameters,
 			const std::string& paramName,
@@ -575,6 +579,7 @@ class AVOutputTV : public AVOutputBase, public DSHelper {
 		std::string getCurrentVideoSourceAsString();
 		bool isSetRequiredForParam(const JsonObject& parameters, const std::string& paramName);
 		tvContextCaps_t* getCapsForParam(const std::string& paramName);
+		bool isParamValueSupported(const std::string& paramName, int value);
 		bool isValidSource(const std::vector<std::string>& sourceArray, tvVideoSrcType_t sourceIndex);
 		bool isValidFormat(const std::vector<std::string>& formatArray, tvVideoFormatType_t formatIndex);
 		tvError_t updateAVoutputTVParamToHALV2(std::string forParam, paramIndex_t indexInfo, int value, bool setNotDelete);
