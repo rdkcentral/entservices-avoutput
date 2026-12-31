@@ -1260,6 +1260,64 @@ namespace Plugin {
         response["options"] = optionsArray;
         response["context"] = parseContextCaps(m_pictureModeCaps);
 
+        tvPQModeGroupInfo_t* modeGroups = nullptr;
+        size_t numModeGroups = 0;
+        tvError_t groupStatus = GetPQModeGroup(&modeGroups, &numModeGroups);
+        if (groupStatus == tvERROR_NONE) {
+            JsonArray groupsArray;
+            if (!modeGroups || numModeGroups == 0) {
+                LOGERR("GetPQModeGroup returned no groups with success status");
+            }
+            for (size_t i = 0; modeGroups && i < numModeGroups; ++i) {
+                std::string groupName;
+                if (modeGroups[i].group == PQ_MODE_GROUP_GAME) {
+                    groupName = "Game";
+                } else {
+                    LOGWARN("Ignoring unsupported picture-mode group enum %d",
+                            static_cast<int>(modeGroups[i].group));
+                    continue;
+                }
+
+                JsonArray groupOptions;
+                if (modeGroups[i].num_modes > 0 && !modeGroups[i].modes) {
+                    LOGERR("GetPQModeGroup returned a null mode list for group '%s'",
+                           groupName.c_str());
+                    continue;
+                }
+                for (size_t j = 0; j < modeGroups[i].num_modes; ++j) {
+                    const tvPQModeIndex_t mode = modeGroups[i].modes[j];
+                    bool modeIsSupported = false;
+                    for (size_t k = 0; m_pictureModes && k < m_numPictureModes; ++k) {
+                        if (m_pictureModes[k] == mode) {
+                            modeIsSupported = true;
+                            break;
+                        }
+                    }
+                    if (!modeIsSupported) {
+                        continue;
+                    }
+
+                    auto modeIt = pqModeMap.find(mode);
+                    if (modeIt != pqModeMap.end()) {
+                        groupOptions.Add(modeIt->second);
+                    }
+                }
+
+                if (groupOptions.Length() > 0) {
+                    JsonObject groupObject;
+                    groupObject["group"] = groupName;
+                    groupObject["options"] = groupOptions;
+                    groupsArray.Add(groupObject);
+                }
+            }
+
+            if (groupsArray.Length() > 0) {
+                response["groups"] = groupsArray;
+            }
+        } else if (groupStatus != tvERROR_OPERATION_NOT_SUPPORTED) {
+            LOGERR("GetPQModeGroup failed with status %d", groupStatus);
+        }
+
         returnResponse(platformSupport);
     }
 
