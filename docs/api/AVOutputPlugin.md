@@ -1277,8 +1277,28 @@ No Events
 | result.platformSupport | boolean | true if supported by platform |
 | result.options | array | Supported picture mode options |
 | result.options[#] | string | Option value |
+| result.groups | array (optional) | Supported picture-mode groups provided by the HAL |
+| result.groups[#].group | string | Picture-mode group identifier |
+| result.groups[#].options | array of strings | Supported picture modes belonging to the group |
 | result.context | object | Context map keyed by picture mode -> video format -> supported video sources |
 | result.success | boolean | Whether the request succeeded |
+
+When the HAL provides group capabilities, the response includes an additive `groups` member, for example:
+
+```json
+{
+    "groups": [
+        {
+            "group": "Game",
+            "options": ["Game", "GameVivid"]
+        }
+    ]
+}
+```
+
+Legacy platforms may omit `groups`; clients must retain their legacy behavior and must not infer a Game group from the `Game` option alone. Picture-mode options and contexts continue to be reported independently.
+
+IUI selects the picture mode based on latency status and the supported source/format context. AVOutput applies the selected supported PQ mode through the existing picture-mode APIs without imposing latency-based group restrictions or separately setting low latency. The vendor layer applies the latency configuration associated with that mode in the PQ database. Picture-mode reset retains the existing HAL-default behavior; IUI decides when to request it.
 
 ### Example
 

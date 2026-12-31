@@ -3221,6 +3221,7 @@ namespace Plugin {
         {PQ_MODE_SPORTS, "Sports"},
         {PQ_MODE_THEATER, "Theater"},
         {PQ_MODE_GAME, "Game"},
+        {PQ_MODE_GAME_VIVID, "GameVivid"},
         {PQ_MODE_IQ, "IQ"},
         {PQ_MODE_DARK, "Dark"},
         {PQ_MODE_BRIGHT, "Bright"},
